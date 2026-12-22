@@ -8,10 +8,40 @@
   html, body { margin: 0; height: 100%; background: #141933; overflow: hidden; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   #game { pointer-events: none; }
+  #touch { position: fixed; inset: auto 0 0 0; display: none;
+           justify-content: space-between; padding: 0 18px 22px; z-index: 5;
+           pointer-events: none; }
+  @media (pointer: coarse) { #touch { display: flex; } }
+  .tbtn { pointer-events: auto; width: 74px; height: 74px; border-radius: 50%;
+          border: 2px solid rgba(255,209,102,.8); background: rgba(20,25,51,.55);
+          color: #fff; font: 900 15px system-ui; touch-action: none; }
+  .tcol { display: flex; gap: 14px; align-items: flex-end; }
 </style>
 </head>
 <body>
 <canvas id="game" width="1280" height="720"></canvas>
+<div id="touch">
+  <div class="tcol">
+    <button class="tbtn" data-key="KeyA">◀</button>
+    <button class="tbtn" data-key="KeyD">▶</button>
+  </div>
+  <div class="tcol">
+    <button class="tbtn" data-key="KeyE">ITEM</button>
+    <button class="tbtn" data-key="ShiftLeft">DRIFT</button>
+    <button class="tbtn" data-key="KeyS">REM</button>
+    <button class="tbtn" data-key="KeyW">GAS</button>
+  </div>
+</div>
+<script>
+  for (const btn of document.querySelectorAll('.tbtn')) {
+    const code = btn.dataset.key;
+    const send = (type) => window.dispatchEvent(
+      new KeyboardEvent(type, { code, bubbles: true }));
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); send('keydown'); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel'])
+      btn.addEventListener(ev, () => send('keyup'));
+  }
+</script>
 <script type="module" src="src/main3d.js"></script>
 </body>
 </html>

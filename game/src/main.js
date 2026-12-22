@@ -1,30 +1,36 @@
 // ARUNIKA DRIFT — dawn kart racing on a temple island.
 // Drift the dawn temple. Skim the lotus pools. Ring the bronze gongs.
 import { PALETTE as P, WORLD } from './palette.js';
-import { pointAt, headingAt, TRACK_HALF } from './trackGeometry.js';
+import { pointAt, headingAt, TRACK_HALF, regionAt, BOOST_PADS, COINS } from './trackGeometry.js';
 import { makeKart, stepKart } from './kartPhysics.js';
 import { updateDrift, updateGongs, driftTier } from './driftAndHydroSkim.js';
 import { updateItems, useItem, hazards } from './itemSystem.js';
 import { makeDriver, aiInput } from './aiRacers.js';
 import { drawWorld, spawnParticles, stepParticles, tireMarks } from './dawnRenderer.js';
-import { drawHud, drawRankCard } from './hudAndMinimap.js';
+import { drawHud, drawRankCard, drawGarage } from './hudAndMinimap.js';
+import { GARAGE, loadGarage, saveGarage, garageStats } from './garageCustomisation.js';
 import { initAudio, engineSound, sfx } from './audioSynth.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const NAMES = ['YOU', 'SARI', 'BIMA', 'LARAS', 'JAGAT', 'DEWI'];
+const NAMES = ['YOU', 'PLAYER 2', 'SARI', 'BIMA', 'LARAS', 'JAGAT'];
+export const MULTIPLAYER = new URLSearchParams(location.search).has('multiplayer');
 const keys = {};
 addEventListener('keydown', (e) => { keys[e.code] = true; initAudio(); if (e.code === 'KeyR') reset(); });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('pointerdown', initAudio);
 
 let karts, drivers, player, state, raceTime, countdown, finished, popups, cam, lastCount;
+const garage = loadGarage();
+let mode = 'garage';
+let paused = false, pausePrev = false;
 
 function gridSlot(i) {
+  // staggered formation, pole position ahead like real grand prix grids
   const row = Math.floor(i / 2), col = i % 2;
-  const u = 0.995 - row * 0.006;
+  const u = 0.997 - row * 0.0075 - col * 0.0038;
   const p = pointAt(u), h = headingAt(u);
-  const lat = (col ? 1 : -1) * TRACK_HALF * 0.42;
+  const lat = (col ? 1 : -1) * TRACK_HALF * 0.44;
   return { x: p[0] + Math.cos(h + Math.PI / 2) * lat,
            y: p[1] + Math.sin(h + Math.PI / 2) * lat, heading: h, u };
 }
@@ -38,18 +44,32 @@ function reset() {
   player = karts[0];
   drivers = karts.map((_, i) => makeDriver(i + 1));
   hazards.length = 0; tireMarks.length = 0;
-  raceTime = 0; countdown = 3.6; finished = false; popups = []; lastCount = 4;
+  raceTime = 0; countdown = 3.6; state && (state.bestLap = null, state.lapStart = 0, state.lastLap = null); finished = false; popups = []; lastCount = 4;
   cam = { x: player.x, y: player.y };
   state = { karts, player, lap: 1, raceTime: 0, popups };
+  const gs = garageStats(garage);
+  player.skill = gs.topSpeed; player.garage = garage; player.stats = gs;
 }
 
 function playerInput() {
+  if (MULTIPLAYER) return {
+    throttle: !!keys.KeyW, brake: !!keys.KeyS,
+    steer: (keys.KeyA ? -1 : 0) + (keys.KeyD ? 1 : 0),
+    drift: !!keys.ShiftLeft, useItem: !!keys.KeyE,
+  };
   return {
     throttle: !!(keys.KeyW || keys.ArrowUp),
     brake: !!(keys.KeyS || keys.ArrowDown),
     steer: (keys.KeyA || keys.ArrowLeft ? -1 : 0) + (keys.KeyD || keys.ArrowRight ? 1 : 0),
     drift: !!(keys.ShiftLeft || keys.ShiftRight || keys.Space),
     useItem: !!keys.KeyE,
+  };
+}
+function player2Input() {
+  return {
+    throttle: !!keys.ArrowUp, brake: !!keys.ArrowDown,
+    steer: (keys.ArrowLeft ? -1 : 0) + (keys.ArrowRight ? 1 : 0),
+    drift: !!keys.ShiftRight, useItem: !!keys.Slash,
   };
 }
 
@@ -86,8 +106,9 @@ function update(dt, time) {
     let input;
     if (countdown > 0.6) input = { throttle: false, brake: true, steer: 0, drift: false };
     else if (k.isPlayer && !finished) input = playerInput();
+    else if (MULTIPLAYER && i === 1 && !finished) input = player2Input();
     else input = aiInput(k, drivers[i], player.progress, time, dt);
-    if (input.useItem) useItem(k, events);
+    if (input.useItem) useItem(k, karts, events);
     updateDrift(k, input, dt, events);
     stepKart(k, input, dt);
     if (k.justSkimmed) {
@@ -114,6 +135,14 @@ function update(dt, time) {
       const push = (62 - d) / 2, nx = dx / d, ny = dy / d;
       a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
       a.vx -= nx * 40; a.vy -= ny * 40; b.vx += nx * 40; b.vy += ny * 40;
+      const impact = Math.abs((a.vx - b.vx) * nx + (a.vy - b.vy) * ny);
+      if (impact > 90) {
+        for (const k of [a, b]) {
+          if (k.shield <= 0) k.damage = Math.min(100, k.damage + impact * 0.045);
+          spawnParticles(k.x, k.y, '#FFB74D', 10, 170, 0.5, 4);
+        }
+        if (a.isPlayer || b.isPlayer) popup(`DAMAGE ${Math.round(player.damage)}%`, '#FF6B00');
+      }
     }
   }
   for (const k of karts) {
@@ -126,12 +155,56 @@ function update(dt, time) {
     }
     if (k.slip && k.isPlayer && Math.random() < dt * 2) popup('SLIPSTREAM!', '#FFFFFF');
   }
+  for (const k of karts) {
+    if (k.damage > 55 && Math.random() < dt * 14)
+      spawnParticles(k.x, k.y, 'rgba(60,60,70,0.9)', 2, 40, 0.9, 7);
+    if (k.u > 0.985 || k.u < 0.015) { // pit lane by the start arch repairs you
+      if (k.damage > 0) {
+        k.damage = Math.max(0, k.damage - dt * 26);
+        if (k.isPlayer && Math.random() < dt * 2) popup('REPAIRING…', '#7FB069');
+      }
+    }
+  }
+  for (const k of karts) {
+    for (const pad of BOOST_PADS)
+      if (Math.hypot(k.x - pad.x, k.y - pad.y) < 58) k.boost = Math.max(k.boost, 0.9);
+    for (const coin of COINS) {
+      if (!coin.taken && Math.hypot(k.x - coin.x, k.y - coin.y) < 44) {
+        coin.taken = true; k.coins = (k.coins || 0) + 1;
+        k.boost = Math.max(k.boost, 0.22);
+        if (k.isPlayer) popup(`COIN ×${k.coins}`, '#FFD166');
+      }
+    }
+  }
+  if (player.shortcut && player.shortcut !== state.lastShortcut) {
+    state.lastShortcut = player.shortcut;
+    popup(`BONUS ROUTE · ${player.shortcut}`, '#4CE0D2');
+  } else if (!player.shortcut) state.lastShortcut = null;
+  karts.forEach((k) => { k.rain = !!state.rain; });
   updateItems(karts, dt, events);
   updateGongs(karts, dt, events);
   handleEvents(events);
   // places by progress
   [...karts].sort((a, b) => b.progress - a.progress)
     .forEach((k, i) => { k.place = i + 1; });
+  const region = regionAt(player.u);
+  if (region !== state.region && countdown <= 0) {
+    state.region = region;
+    popup({ city: 'NEON CITY', village: 'LOTUS VILLAGE', mountain: 'MOUNT ARUNIKA',
+            beach: 'NONGSA BEACH', temple: 'SUN TEMPLE' }[region], '#FFD166');
+  }
+  if (player.lap !== state.timedLap && countdown <= 0) {
+    if (state.timedLap) {
+      state.lastLap = raceTime - (state.lapStart || 0);
+      if (!state.bestLap || state.lastLap < state.bestLap) {
+        state.bestLap = state.lastLap;
+        popup('BEST LAP!', '#FFD166');
+      }
+    }
+    state.timedLap = player.lap; state.lapStart = raceTime;
+    if (player.lap === 3) { popup('FINAL LAP · RAIN!', '#7FDBFF'); state.rain = true; }
+    if (player.lap === 2) popup('LAP 2 · SUNRISE', '#FF8C1A');
+  }
   state.lap = Math.min(3, player.lap);
   state.raceTime = raceTime;
   if (!finished && player.lap > 3) {
@@ -156,7 +229,8 @@ function draw(time) {
   drawWorld(ctx, state, cam, time);
   ctx.restore();
   drawHud(ctx, state);
-  if (countdown > 0.6) {
+  if (mode === 'garage' && !SHOT) drawGarage(ctx, garage);
+  if (countdown > 0.6 && mode !== 'garage') {
     ctx.textAlign = 'center';
     ctx.font = '900 130px system-ui, sans-serif';
     ctx.lineWidth = 14; ctx.strokeStyle = P.ink;
@@ -196,23 +270,23 @@ function stageShot(n) {
     import('./trackGeometry.js').then(({ GONGS }) => { GONGS[1].ring = 70; });
     popup('GONG! MINI-TURBO', P.hudGold);
   } else if (n === 2) { // item fight: lotus shield up, rival spun on coconut
-    place(player, 0.30, -0.15, 455, { fields: { shield: 6, item: null, place: 2 } });
-    place(karts[1], 0.312, 0.3, 450, { fields: { place: 1 } });
-    place(karts[2], 0.292, 0.45, 60, { headingOff: 1.9, fields: { spin: 1.2, place: 3 } });
-    place(karts[3], 0.288, -0.5, 430, { fields: { place: 4 } });
-    place(karts[4], 0.28, 0.1, 420, { fields: { place: 5 } });
-    place(karts[5], 0.272, -0.25, 410, { fields: { place: 6 } });
+    place(player, 0.105, -0.15, 455, { fields: { shield: 6, item: null, place: 2 } });
+    place(karts[1], 0.117, 0.3, 450, { fields: { place: 1 } });
+    place(karts[2], 0.097, 0.45, 60, { headingOff: 1.9, fields: { spin: 1.2, place: 3 } });
+    place(karts[3], 0.093, -0.5, 430, { fields: { place: 4 } });
+    place(karts[4], 0.085, 0.1, 420, { fields: { place: 5 } });
+    place(karts[5], 0.077, -0.25, 410, { fields: { place: 6 } });
     hazards.push({ x: karts[2].x + 30, y: karts[2].y + 18, arm: 0, owner: player, age: 2 });
     popup('SHIELD ACTIVE', '#4CE0D2');
   } else if (n === 3) { // lap 3 hydro-skim overtake into 1st
-    place(player, 0.545, 0.1, 560, { fields: { boost: 1.2, skim: 0.9, item: 'lotus', place: 1, lap: 3 } });
-    player.x = 700; player.y = 880; player.heading = -0.5;
+    place(player, 0.40, 0.1, 560, { fields: { boost: 1.2, skim: 0.9, item: 'lotus', place: 1, lap: 3 } });
+    player.x = 1460; player.y = 1980; player.heading = -0.5;
     player.vx = Math.cos(-0.5) * 560; player.vy = Math.sin(-0.5) * 560;
-    place(karts[1], 0.558, -0.3, 470, { fields: { place: 2, lap: 3 } });
-    place(karts[2], 0.532, 0.5, 445, { fields: { place: 3, lap: 3 } });
-    place(karts[3], 0.525, -0.45, 435, { fields: { place: 4, lap: 3 } });
-    place(karts[4], 0.517, 0.15, 425, { fields: { place: 5, lap: 3 } });
-    place(karts[5], 0.51, -0.2, 415, { fields: { place: 6, lap: 3 } });
+    place(karts[1], 0.415, -0.3, 470, { fields: { place: 2, lap: 3 } });
+    place(karts[2], 0.392, 0.5, 445, { fields: { place: 3, lap: 3 } });
+    place(karts[3], 0.385, -0.45, 435, { fields: { place: 4, lap: 3 } });
+    place(karts[4], 0.378, 0.15, 425, { fields: { place: 5, lap: 3 } });
+    place(karts[5], 0.37, -0.2, 415, { fields: { place: 6, lap: 3 } });
     spawnParticles(player.x, player.y, '#FFFFFF', 40, 240, 0.9, 6);
     popup('HYDRO SKIM!', '#4CE0D2');
   } else if (n === 4) { // finish freeze-frame, S rank card over the circuit
@@ -225,6 +299,12 @@ function stageShot(n) {
     finished = true;
     spawnParticles(player.x, player.y, P.bougainvillea, 70, 320, 1.6, 6);
     spawnParticles(player.x, player.y, P.gold, 70, 280, 1.6, 5);
+  }
+  const region = regionAt(player.u);
+  if (region !== state.region && countdown <= 0) {
+    state.region = region;
+    popup({ city: 'NEON CITY', village: 'LOTUS VILLAGE', mountain: 'MOUNT ARUNIKA',
+            beach: 'NONGSA BEACH', temple: 'SUN TEMPLE' }[region], '#FFD166');
   }
   state.lap = Math.min(3, player.lap);
   state.raceTime = raceTime;
@@ -242,13 +322,34 @@ function stageShot(n) {
 }
 
 const shot = new URLSearchParams(location.search).get('shot');
+const SHOT = !!shot;
 if (shot) stageShot(Number(shot)); else reset();
 
 let last = performance.now();
+let garageKeysPrev = {};
+function garageInput() {
+  const cycle = (code, field, count) => {
+    if (keys[code] && !garageKeysPrev[code]) {
+      garage[field] = (garage[field] + 1) % count; saveGarage(garage);
+      player.garage = garage; player.stats = garageStats(garage);
+      player.skill = player.stats.topSpeed;
+    }
+    garageKeysPrev[code] = !!keys[code];
+  };
+  cycle('Digit1', 'colour', GARAGE.colours.length);
+  cycle('Digit2', 'livery', GARAGE.liveries.length);
+  cycle('Digit3', 'spoiler', GARAGE.spoilers.length);
+  cycle('Digit4', 'wheels', GARAGE.wheels.length);
+  cycle('Digit5', 'engine', GARAGE.engines.length);
+  cycle('Digit6', 'model', GARAGE.models.length);
+  if (keys.Enter) { mode = 'race'; countdown = 3.6; }
+}
 function frame(now) {
   const dt = Math.min(0.033, (now - last) / 1000);
   last = now;
-  if (!shot) update(dt, now / 1000);
+  if (keys.KeyP && !pausePrev) paused = !paused;
+  pausePrev = !!keys.KeyP;
+  if (!shot && !paused) { if (mode === 'garage') garageInput(); else update(dt, now / 1000); }
   draw(now / 1000);
   requestAnimationFrame(frame);
 }

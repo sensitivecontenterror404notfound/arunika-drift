@@ -45,18 +45,45 @@ export function drawHud(ctx, state) {
     ctx.font = '900 19px system-ui, sans-serif'; ctx.fillStyle = '#4CE0D2';
     ctx.fillText('SHIELD ACTIVE', 640, 132);
   }
+  // damage meter under position pill
+  pill(ctx, 22, 116, 262, 34, 12);
+  ctx.textAlign = 'left'; ctx.font = '800 15px system-ui, sans-serif'; ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('DAMAGE', 38, 138);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath(); ctx.roundRect(122, 126, 146, 14, 7); ctx.fill();
+  ctx.fillStyle = player.damage > 65 ? '#E63946' : player.damage > 35 ? '#FF6B00' : '#7FB069';
+  ctx.beginPath(); ctx.roundRect(122, 126, 146 * player.damage / 100, 14, 7); ctx.fill();
+  // live position tower, right side
+  pill(ctx, 1062, 116, 196, 218, 14);
+  ctx.textAlign = 'left'; ctx.font = '900 16px system-ui, sans-serif'; ctx.fillStyle = '#FFD166';
+  ctx.fillText('STANDINGS', 1080, 142);
+  [...karts].sort((a, b) => a.place - b.place).forEach((k, i) => {
+    const y = 170 + i * 27;
+    ctx.font = k.isPlayer ? '900 19px system-ui, sans-serif' : '700 17px system-ui, sans-serif';
+    ctx.fillStyle = k.isPlayer ? '#FFD166' : '#FFFFFF';
+    ctx.fillText(`${k.place}. ${k.name}`, 1080, y);
+  });
+  // lap times under damage meter
+  if (state.bestLap) {
+    pill(ctx, 22, 158, 262, 34, 12);
+    ctx.font = '800 15px system-ui, sans-serif'; ctx.fillStyle = '#FFFFFF';
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+    ctx.fillText(`BEST ${fmt(state.bestLap)}`, 38, 180);
+    if (state.lastLap) ctx.fillText(`LAST ${fmt(state.lastLap)}`, 158, 180);
+  }
   drawMinimap(ctx, karts, player);
   drawGauge(ctx, player);
   // popups
   ctx.textAlign = 'center';
-  for (const pop of popups) {
+  popups.slice(-2).forEach((pop, i) => {
     ctx.globalAlpha = Math.min(1, pop.life);
     ctx.font = '900 44px system-ui, sans-serif';
     ctx.lineWidth = 7; ctx.strokeStyle = P.ink;
-    ctx.strokeText(pop.text, 640, 210 - (1.6 - pop.life) * 26);
+    const y = 176 + i * 56 - (1.6 - pop.life) * 18;
+    ctx.strokeText(pop.text, 640, y);
     ctx.fillStyle = pop.colour;
-    ctx.fillText(pop.text, 640, 210 - (1.6 - pop.life) * 26);
-  }
+    ctx.fillText(pop.text, 640, y);
+  });
   ctx.globalAlpha = 1;
   // controls strip
   ctx.font = '700 16px system-ui, sans-serif'; ctx.fillStyle = 'rgba(20,25,51,0.8)';
@@ -154,4 +181,33 @@ export function drawRankCard(ctx, state) {
     ctx.fillText(`${ORD[i]}  ${k.name}`, 640 - 150 + (i % 2) * 190, y + 238 + Math.floor(i / 2) * 34);
   });
   ctx.restore();
+}
+
+import { GARAGE } from './garageCustomisation.js';
+export function drawGarage(ctx, garage) {
+  ctx.fillStyle = 'rgba(10,13,32,0.72)'; ctx.fillRect(0, 0, 1280, 720);
+  pill(ctx, 340, 66, 600, 556, 22);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#FFD166';
+  ctx.font = '900 46px system-ui, sans-serif';
+  ctx.fillText('GARAGE · TUNE YOUR CAR', 640, 134);
+  const rows = [
+    ['1', 'COLOUR', GARAGE.colourNames[garage.colour]],
+    ['2', 'LIVERY', GARAGE.liveries[garage.livery]],
+    ['3', 'SPOILER', GARAGE.spoilers[garage.spoiler]],
+    ['4', 'TYRES', GARAGE.wheels[garage.wheels]],
+    ['5', 'ENGINE', GARAGE.engines[garage.engine]],
+    ['6', 'CAR MODEL', GARAGE.models[garage.model ?? 0]],
+  ];
+  ctx.font = '800 27px system-ui, sans-serif';
+  rows.forEach(([key, label, value], i) => {
+    const y = 196 + i * 54;
+    ctx.textAlign = 'left'; ctx.fillStyle = '#9FB4FF';
+    ctx.fillText(`[${key}] ${label}`, 420, y);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(value, 860, y);
+  });
+  ctx.textAlign = 'center'; ctx.fillStyle = '#7FB069'; ctx.font = '900 30px system-ui, sans-serif';
+  ctx.fillText('ENTER — START RACE', 640, 556);
+  ctx.fillStyle = '#C9D4FF'; ctx.font = '700 19px system-ui, sans-serif';
+  ctx.fillText('Press 1-6 to change · saved automatically', 640, 588);
 }
