@@ -12,7 +12,7 @@ import { GONGS, ITEM_PADS, heightAt, BOOST_PADS as BP3, COINS as CN3 } from './t
 import { drawHud, drawRankCard, drawGarage } from './hudAndMinimap.js';
 import { GARAGE, loadGarage, saveGarage, garageStats, liveryTexture } from './garageCustomisation.js';
 import { initAudio, engineSound, sfx } from './audioSynth.js';
-import * as THREE_NS from '../vendor/three.module.js';
+import * as THREE_NS from '../vendor/three.module.min.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');

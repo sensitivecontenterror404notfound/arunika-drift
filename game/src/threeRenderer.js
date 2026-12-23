@@ -1,7 +1,7 @@
 // ARUNIKA DRIFT 3D — Three.js temple island at dawn: chase camera, dynamic
 // shadows, limestone circuit ribbon, turquoise pool, shrines, gongs, karts
 // with drivers. Same physics/items/AI as the 2D build, GTA-style presentation.
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from '../vendor/three.module.min.js';
 import { CENTERLINE, TRACK_HALF, POOL, GONGS, ITEM_PADS, BOOST_PADS, COINS, SHORTCUTS, pointAt, headingAt, heightAt, regionAt } from './trackGeometry.js';
 import { hazards } from './itemSystem.js';
 import { asphaltTexture, asphaltRoughness, grassTexture, sandTexture, stoneTexture, concreteTexture, towerFacade } from './hdTextures.js';
